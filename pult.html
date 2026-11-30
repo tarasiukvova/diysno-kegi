@@ -667,7 +667,7 @@ body.busy .btn, body.busy .item, body.busy .step button, body.busy .tabs button 
     var a = el.getAttribute("data-act"), v = el.getAttribute("data-v"), d = Number(el.getAttribute("data-d")), b, o;
     if (a !== "ask" && a !== "cancel" && a !== "close" && a !== "sent") ui.confirm = "";
     if (a === "tab") { ui.tab = v; closeSheet(); window.scrollTo(0, 0); render(); }
-    else if (a === "refresh") call("state", {}, true).then(function (j) { if (j) toast("Оновлено"); });
+    else if (a === "refresh") call("state", { fresh: 1 }, true).then(function (j) { if (j) toast("Оновлено"); });
     else if (a === "ofilter") { ui.ofilter = v; render(); }
     else if (a === "ask") { ui.confirm = v; if (ui.draft && ui.draft.n) orderSheet(ui.draft.n, true); else render(); }
     else if (a === "closesheet") closeSheet();
