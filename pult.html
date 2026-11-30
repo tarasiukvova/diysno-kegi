@@ -284,8 +284,8 @@ body.busy .btn, body.busy .item, body.busy .step button, body.busy .tabs button 
       var f = free(b), w = b.stock ? Math.min(100, Math.round(b.reserved / b.stock * 100)) : 0;
       return '<div class="item"><div class="row"><span class="name grow">' + esc(b.name) + '</span><span class="num">' + b.reserved + (b.stock == null ? "" : " з " + b.stock) + "</span>" + (f === 0 ? '<span class="pill bad">закінчився</span>' : f != null && f <= (b.unit === "bottle" ? 6 : 2) ? '<span class="pill warn">закінчується</span>' : b.stock == null ? '<span class="pill">без обліку</span>' : "") + "</div>" + (b.stock == null ? "" : '<div class="bar' + (f === 0 ? " full" : "") + '"><i style="width:' + w + '%"></i></div>') + "</div>";
     }).join("") + "</div>";
-    var held = list.filter(function (o) { return o.lic === "expired"; });
-    if (held.length) h += '<div class="card"><p class="name" style="color:var(--bad)">Прострочена ліцензія: ' + held.length + " " + pl(held.length, "замовлення", "замовлення", "замовлень") + '</p><p class="sub">' + esc(held.map(function (o) { return o.venue; }).join(", ")) + '. При закритті збору вони лишаться тут і не підуть у відправку. Уточніть у закладу нову ліцензію й додайте її в «Облік» → «Юрособи».</p></div>';
+    var held = list.filter(function (o) { return o.lic === "expired" || o.lic === "stopped"; });
+    if (held.length) h += '<div class="card"><p class="name" style="color:var(--bad)">Прострочена або припинена ліцензія: ' + held.length + " " + pl(held.length, "замовлення", "замовлення", "замовлень") + '</p><p class="sub">' + esc(held.map(function (o) { return o.venue; }).join(", ")) + '. При закритті збору вони лишаться тут і не підуть у відправку. Уточніть у закладу нову ліцензію й додайте її в «Облік» → «Юрособи».</p></div>';
     if (list.length) h += ui.confirm === "close" ? '<button class="btn wide" data-act="close">Так, закрити збір і створити накладні</button><p class="sub">Усі нові замовлення перейдуть у відправку. Змінювати їх після цього не можна. Накладні створюються лише для першої форми.</p>' : '<button class="btn wide" data-act="ask" data-v="close">Закрити збір і створити накладні</button>';
     return h + "<h3>Нові замовлення</h3>" + orderList(list);
   }
@@ -493,7 +493,9 @@ body.busy .btn, body.busy .item, body.busy .step button, body.busy .tabs button 
   function legal(t) { return (S.legals || []).filter(function (x) { return x.taxId === t; })[0]; }
   function venuesOf(t) { return (S.clients || S.venues || []).filter(function (c) { return c.taxId === t; }).map(function (c) { return c.name + (c.city ? " (" + c.city + ")" : ""); }); }
   function licPill(st, until) {
-    if (st === "ok") return '<span class="pill ok">ліцензія до ' + esc(until) + "</span>";
+    if (st === "ok") return '<span class="pill ok">' + (until ? "ліцензія до " + esc(until) : "ліцензія діє") + "</span>";
+    if (st === "stale") return '<span class="pill warn">потрібен свіжий витяг</span>';
+    if (st === "stopped") return '<span class="pill bad">ліцензія припинена</span>';
     if (st === "soon") return '<span class="pill warn">ліцензія до ' + esc(until) + "</span>";
     if (st === "expired") return '<span class="pill bad">ліцензія прострочена</span>';
     return "";
@@ -509,29 +511,31 @@ body.busy .btn, body.busy .item, body.busy .step button, body.busy .tabs button 
   }
 
   function vLegals(inner) {
-    var q = ui.lq.toLowerCase().trim(), rank = { expired: 0, soon: 1, none: 2, ok: 3 };
+    var q = ui.lq.toLowerCase().trim(), rank = { stopped: 0, expired: 0, soon: 1, stale: 1, none: 2, ok: 3 };
     var list = (S.legals || []).filter(function (x) { return !q || (x.name + " " + x.taxId + " " + venuesOf(x.taxId).join(" ")).toLowerCase().indexOf(q) >= 0; });
     list.sort(function (a, b) { return (rank[a.lic.st] - rank[b.lic.st]) || String(a.name).localeCompare(String(b.name), "uk"); });
-    var noLic = (S.legals || []).filter(function (x) { return x.lic.st === "none"; }).length;
+    var noLic = (S.legals || []).filter(function (x) { return x.lic.st === "none"; }).length, staleN = (S.legals || []).filter(function (x) { return x.lic.st === "stale"; }).length;
     var h = '<div class="row"><' + (inner ? "h3" : "h2") + ' class="grow">Юрособи</' + (inner ? "h3" : "h2") + '><button class="btn small" data-act="legal" data-v="">＋ Нова</button></div>' +
       (S.docsFolder ? '<p class="sub"><a href="' + esc(S.docsFolder) + '" target="_blank" rel="noopener">Папка документів клієнтів у Google Drive</a></p>' : "") +
       '<input class="search" id="lq" type="search" placeholder="Пошук: назва, код, заклад" value="' + esc(ui.lq) + '">' +
-      (noLic ? '<p class="sub">Без дати ліцензії: ' + noLic + ". Їх замовлення не утримуються, але ліцензію варто попросити.</p>" : "");
+      (staleN ? '<p class="sub" style="color:var(--warn)">Потрібен свіжий витяг ДПС: ' + staleN + ". Попросіть у закладу, відправки це не зупиняє.</p>" : "") +
+      (noLic ? '<p class="sub">Без витягу ДПС про ліцензію: ' + noLic + ". Їх замовлення не утримуються, але витяг варто попросити.</p>" : "");
     if (!list.length) return h + '<p class="sub">Ще немає жодної юрособи. Вона зʼявляється, коли в картці закладу вписати ІПН / ЄДРПОУ, або тут кнопкою «Нова».</p>';
     return h + '<div class="list">' + list.map(function (x) {
       var vs = venuesOf(x.taxId);
-      return '<button class="item" data-act="legal" data-v="' + esc(x.taxId) + '"><span class="row"><span class="name grow">' + esc(x.name || "(без назви)") + "</span>" + (licPill(x.lic.st, x.licUntil) || '<span class="pill">без дати ліцензії</span>') + '</span><span class="sub">' + esc(taxLine(x.taxId)) + (vs.length ? " · " + esc(vs.join(", ")) : " · закладів немає") + '</span><span class="sub">Документів: ' + x.docs + (x.contract ? " · договір № " + esc(x.contract) : " · без договору") + (x.debt > 0 ? " · борг " + money(x.debt) : "") + "</span></button>";
+      return '<button class="item" data-act="legal" data-v="' + esc(x.taxId) + '"><span class="row"><span class="name grow">' + esc(x.name || "(без назви)") + "</span>" + (licPill(x.lic.st, x.licUntil) || '<span class="pill">без витягу ДПС</span>') + '</span><span class="sub">' + esc(taxLine(x.taxId)) + (vs.length ? " · " + esc(vs.join(", ")) : " · закладів немає") + '</span><span class="sub">Документів: ' + x.docs + (x.contract ? " · договір № " + esc(x.contract) : " · без договору") + (x.debt > 0 ? " · борг " + money(x.debt) : "") + "</span></button>";
     }).join("") + "</div>";
   }
 
   function legalSheet(t) {
-    var x = legal(t) || { taxId: "", name: "", addr: "", email: "", contract: "", contractDate: "", licNo: "", licUntil: "", folder: "", note: "", lic: { st: "none" }, debt: 0 };
+    var x = legal(t) || { taxId: "", name: "", addr: "", email: "", contract: "", contractDate: "", licNo: "", licUntil: "", licDate: "", stopped: false, folder: "", note: "", lic: { st: "none" }, debt: 0 };
     ui.leg = t;
     var docs = (S.docs || []).filter(function (d) { return d.taxId === t; }).slice().reverse(), invs = (S.invoices || []).filter(function (v) { return v.taxId === t; }).slice().reverse(), vs = venuesOf(t);
     var h = "<h2>" + (t ? esc(x.name || "Юрособа") : "Нова юрособа") + "</h2>";
     if (t) {
-      h += "<p>" + (licPill(x.lic.st, x.licUntil) || '<span class="pill">дата ліцензії невідома</span>') + "</p>";
-      if (x.lic.st === "expired") h += '<p class="sub" style="color:var(--bad)">Ліцензія прострочена. Замовлення цих закладів не підуть у відправку. Уточніть у закладу нову ліцензію й додайте її нижче як документ.</p>';
+      h += "<p>" + (licPill(x.lic.st, x.licUntil) || '<span class="pill">витягу ДПС ще немає</span>') + (x.licDate ? ' <span class="sub">витяг від ' + esc(x.licDate) + "</span>" : "") + "</p>";
+      if (x.lic.st === "expired" || x.lic.st === "stopped") h += '<p class="sub" style="color:var(--bad)">Ліцензія ' + (x.lic.st === "stopped" ? "припинена" : "прострочена") + '. Замовлення цих закладів не підуть у відправку, доки не зʼясуєте.</p>';
+      if (x.lic.st === "stale") h += '<p class="sub" style="color:var(--warn)">Витягу ДПС понад пів року. Попросіть у закладу свіжий і впишіть його дату нижче. Відправки це не зупиняє.</p>';
       h += '<p class="sub">Заклади: ' + (vs.length ? esc(vs.join(", ")) : "немає. Звʼяжіть заклад, вписавши цей код у його картці.") + "</p>";
     }
     h += fld("l-tax", "ІПН (10 цифр) або ЄДРПОУ (8)", x.taxId, ' inputmode="numeric"' + (t ? " readonly" : "")) +
@@ -539,7 +543,9 @@ body.busy .btn, body.busy .item, body.busy .step button, body.busy .tabs button 
       '<div class="field"><label for="l-addr">Юридична адреса</label><textarea id="l-addr" rows="2">' + esc(x.addr) + "</textarea></div>" +
       fld("l-email", "Email для «Вчасно»", x.email, ' type="email"') +
       '<div class="two">' + fld("l-cno", "Договір №", x.contract) + fld("l-cdate", "Договір від", x.contractDate, ' placeholder="дд.мм.рррр"') + "</div>" +
-      '<div class="two">' + fld("l-licno", "Ліцензія №", x.licNo) + fld("l-licuntil", "Ліцензія діє до", x.licUntil, ' placeholder="дд.мм.рррр"') + "</div>" +
+      '<div class="two">' + fld("l-licno", "Ліцензія №", x.licNo) + fld("l-licdate", "Витяг ДПС від", x.licDate, ' placeholder="дд.мм.рррр"') + "</div>" +
+      '<div class="two">' + fld("l-licuntil", "Діє до (лише якщо є строк)", x.licUntil, ' placeholder="безстрокова"') +
+      '<div class="field"><label for="l-licstop">Стан ліцензії</label><select id="l-licstop"><option value="0"' + (x.stopped ? "" : " selected") + '>діє</option><option value="1"' + (x.stopped ? " selected" : "") + ">припинена</option></select></div></div>" +
       fld("l-folder", "Папка документів (посилання Google Drive)", x.folder, ' placeholder="https://drive.google.com/…"') +
       fld("l-note", "Примітки", x.note) +
       '<button class="btn wide" data-act="savelegal">Зберегти</button>';
@@ -549,7 +555,7 @@ body.busy .btn, body.busy .item, body.busy .step button, body.busy .tabs button 
     }).join("") + "</div>" : '<p class="sub">Документів ще немає.</p>');
     h += '<div class="card"><p class="name">Додати документ</p><div class="two"><div class="field"><label for="d-type">Тип</label><select id="d-type">' + (S.docTypes || []).map(function (y) { return "<option>" + esc(y) + "</option>"; }).join("") + "</select></div>" + fld("d-name", "Назва або №", "") + "</div>" +
       fld("d-url", "Посилання на файл (Google Drive)", "", ' placeholder="https://…"') +
-      '<div class="two">' + fld("d-date", "Дата документа", "", ' placeholder="дд.мм.рррр"') + fld("d-until", "Діє до (для ліцензії обовʼязково)", "", ' placeholder="дд.мм.рррр"') + "</div>" +
+      '<div class="two">' + fld("d-date", "Дата документа (для витягу ДПС — дата формування)", "", ' placeholder="дд.мм.рррр"') + fld("d-until", "Діє до (лише якщо є строк)", "", ' placeholder="безстрокова"') + "</div>" +
       fld("d-from", "Від кого отримано", "") + '<button class="btn" data-act="adddoc">Додати документ</button></div>';
     h += '<h3 class="sub-h">Накладні' + (x.debt > 0 ? " · борг " + money(x.debt) : "") + "</h3>" + (invs.length ? invList(invs) : '<p class="sub">Накладних ще немає.</p>');
     sheet(h);
@@ -697,8 +703,8 @@ body.busy .btn, body.busy .item, body.busy .step button, body.busy .tabs button 
     else if (a === "doprint") { $("print").innerHTML = ui.printInv ? ui.printInv : papers(ui.printBatch); ui.printInv = ""; window.print(); }
     else if (a === "chip") { ui[el.getAttribute("data-k")] = v; render(); }
     else if (a === "legal") legalSheet(v);
-    else if (a === "savelegal") { var ld = { taxId: val("l-tax"), name: val("l-name"), addr: val("l-addr"), email: val("l-email"), contract: val("l-cno"), contractDate: val("l-cdate"), licNo: val("l-licno"), licUntil: val("l-licuntil"), folder: val("l-folder"), note: val("l-note") }; var lt = ld.taxId.replace(/\D/g, ""); if (lt.length !== 8 && lt.length !== 10) { toast("Код: 10 цифр (ІПН) або 8 (ЄДРПОУ)"); return; } closeSheet(); call("legal", { legal: ld }).then(function (j) { if (j) legalSheet(lt); }); }
-    else if (a === "adddoc") { var dd = { taxId: ui.leg, type: val("d-type"), name: val("d-name"), url: val("d-url"), date: val("d-date"), until: val("d-until"), from: val("d-from") }; if (dd.type === "ліцензія" && !dd.until) { toast("Для ліцензії вкажіть, до якої дати вона діє"); return; } var dl = ui.leg; call("doc", { doc: dd }).then(function (j) { if (j) legalSheet(dl); }); }
+    else if (a === "savelegal") { var ld = { taxId: val("l-tax"), name: val("l-name"), addr: val("l-addr"), email: val("l-email"), contract: val("l-cno"), contractDate: val("l-cdate"), licNo: val("l-licno"), licUntil: val("l-licuntil"), licDate: val("l-licdate"), stopped: val("l-licstop") === "1", folder: val("l-folder"), note: val("l-note") }; var lt = ld.taxId.replace(/\D/g, ""); if (lt.length !== 8 && lt.length !== 10) { toast("Код: 10 цифр (ІПН) або 8 (ЄДРПОУ)"); return; } closeSheet(); call("legal", { legal: ld }).then(function (j) { if (j) legalSheet(lt); }); }
+    else if (a === "adddoc") { var dd = { taxId: ui.leg, type: val("d-type"), name: val("d-name"), url: val("d-url"), date: val("d-date"), until: val("d-until"), from: val("d-from") }; if (dd.type === "ліцензія" && !dd.date) { toast("Для витягу ДПС вкажіть дату його формування"); return; } var dl = ui.leg; call("doc", { doc: dd }).then(function (j) { if (j) legalSheet(dl); }); }
     else if (a === "inv") invSheet(v);
     else if (a === "saveinv") { var ino = ui.inv; call("invset", { inv: { no: ino, bas: val("i-bas"), status: val("i-st"), note: val("i-note") } }).then(function (j) { if (j) invSheet(ino); }); }
     else if (a === "addpay") { var pno = v, pd = { inv: v || val("p-inv"), taxId: val("p-tax"), sum: val("p-sum").replace(",", "."), date: val("p-date"), note: val("p-note") }; if (!(parseFloat(pd.sum) > 0)) { toast("Вкажіть суму"); return; } if (!pd.inv && !pd.taxId) { toast("Оберіть накладну або платника"); return; } call("pay", { pay: pd }).then(function (j) { if (j && pno) invSheet(pno); }); }
