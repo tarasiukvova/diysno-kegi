@@ -284,6 +284,8 @@ body.busy .btn, body.busy .item, body.busy .step button, body.busy .tabs button 
       var f = free(b), w = b.stock ? Math.min(100, Math.round(b.reserved / b.stock * 100)) : 0;
       return '<div class="item"><div class="row"><span class="name grow">' + esc(b.name) + '</span><span class="num">' + b.reserved + (b.stock == null ? "" : " з " + b.stock) + "</span>" + (f === 0 ? '<span class="pill bad">закінчився</span>' : f != null && f <= (b.unit === "bottle" ? 6 : 2) ? '<span class="pill warn">закінчується</span>' : b.stock == null ? '<span class="pill">без обліку</span>' : "") + "</div>" + (b.stock == null ? "" : '<div class="bar' + (f === 0 ? " full" : "") + '"><i style="width:' + w + '%"></i></div>') + "</div>";
     }).join("") + "</div>";
+    var tw = tapToWrite();
+    if (tw.length) h += '<div class="card"><p class="name" style="color:var(--bad)">Зникло з крану: ' + esc(tw.map(function (r) { return r.venue; }).join(", ")) + '</p><p class="sub">Diysno більше немає в їхньому меню. Напишіть про дозамовлення.</p><button class="btn ghost small" data-act="tab" data-v="krany">Відкрити «Крани»</button></div>';
     var held = list.filter(function (o) { return o.lic === "expired" || o.lic === "stopped"; });
     if (held.length) h += '<div class="card"><p class="name" style="color:var(--bad)">Прострочена або припинена ліцензія: ' + held.length + " " + pl(held.length, "замовлення", "замовлення", "замовлень") + '</p><p class="sub">' + esc(held.map(function (o) { return o.venue; }).join(", ")) + '. При закритті збору вони лишаться тут і не підуть у відправку. Уточніть у закладу нову ліцензію й додайте її в «Облік» → «Юрособи».</p></div>';
     if (list.length) h += ui.confirm === "close" ? '<button class="btn wide" data-act="close">Так, закрити збір і створити накладні</button><p class="sub">Усі нові замовлення перейдуть у відправку. Змінювати їх після цього не можна. Накладні створюються лише для першої форми.</p>' : '<button class="btn wide" data-act="ask" data-v="close">Закрити збір і створити накладні</button>';
@@ -613,9 +615,47 @@ body.busy .btn, body.busy .item, body.busy .step button, body.busy .tabs button 
     return h + "<h3>Останні оплати</h3>" + (ps.length ? '<div class="list">' + ps.slice(0, 50).map(function (p) { return '<div class="item"><span class="row"><span class="name grow">' + esc(p.buyer || p.taxId) + '</span><span class="num">' + money(p.sum) + '</span></span><span class="sub">' + esc(p.date) + (p.inv ? " · накладна № " + esc(p.inv) : " · без накладної") + (p.note ? " · " + esc(p.note) : "") + "</span></div>"; }).join("") + "</div>" : '<p class="sub">Оплат ще немає.</p>');
   }
 
-  var TABS = { pult: [["zbir", "Збір"], ["orders", "Замовлення"], ["clients", "Клієнти"], ["oblik", "Облік"], ["beers", "Пиво"], ["report", "Звіт"]], tseh: [["stock", "Залишки"], ["pack", "Пакет"], ["newbeer", "Нове пиво"]], buh: [["inv", "Накладні"], ["legals", "Юрособи"], ["pays", "Оплати"]] };
+
+  /* ---------- крани: чи є Diysno на кранах закладів ---------- */
+  function dnum(d) { var m = String(d || "").match(/(\d{2})\.(\d{2})\.(\d{4})/); return m ? Number(m[3] + m[2] + m[1]) : 0; }
+  function tapCli(code) { return code ? (S.clients || []).filter(function (c) { return c.code === code; })[0] : null; }
+  function tapOrderedAfter(code, d) { var g = dnum(d); return !!code && (S.orders || []).some(function (o) { return o.code === code && o.status !== "скасовано" && dnum(o.date) >= g; }); }
+  function tapToWrite() {
+    var T = S.taps; if (!T) return [];
+    return T.rows.filter(function (r) { return r.gone && !r.now.length && dnum(r.wrote) < dnum(r.gone) && !tapOrderedAfter(r.code, r.gone); });
+  }
+  function tapGoneBeers(r) { var h = (S.taps.hist || []).filter(function (x) { return x.venue === r.venue && x.ev === "зникло"; })[0]; return h ? h.beers : ""; }
+  function vKrany() {
+    var T = S.taps;
+    var h = '<h2>Крани</h2><p class="sub">Двічі на день (11:00 і 17:00) скрипт читає онлайн-меню закладів і шукає Diysno на кранах. «Зникло» фіксується, коли пива немає дві перевірки поспіль.</p>';
+    if (!T) return h + '<div class="card"><p class="name">Перевірку ще не налаштовано</p><p class="sub">У таблиці: меню Diysno → «Крани: створити аркуші», потім «Крани: увімкнути перевірку двічі на день».</p></div>';
+    h += '<button class="btn ghost wide" data-act="tapnow">Перевірити зараз</button>';
+    var w = tapToWrite();
+    h += "<h3>Зникло з крану — напишіть клієнту</h3>";
+    h += w.length ? '<div class="list">' + w.map(function (r) {
+      var c = tapCli(r.code), gb = tapGoneBeers(r);
+      return '<div class="item"><span class="row"><span class="name grow">' + esc(r.venue) + '</span><span class="pill bad">зникло ' + esc(r.gone.slice(0, 5)) + "</span></span>" +
+        '<span class="sub">' + (gb ? esc(gb) + " · " : "") + (r.since ? "було на крані з " + esc(r.since.slice(0, 10)) : "") + "</span>" +
+        (c ? '<span class="sub">' + esc([c.contact, c.phone].filter(String).join(" · ")) + "</span>" : '<span class="sub">Клієнта не привʼязано: впишіть код у аркуш «Крани».</span>') +
+        '<span class="row"><button class="btn small" data-act="tapwrote" data-v="' + r.row + '">Написав</button>' + (c ? '<button class="btn ghost small" data-act="tab" data-v="clients">Клієнти</button>' : "") + "</span></div>";
+    }).join("") + "</div>" : '<p class="sub">Нікому писати не треба.</p>';
+    var on = T.rows.filter(function (r) { return r.now.length; });
+    h += "<h3>Diysno на крані зараз</h3>" + (on.length ? '<div class="list">' + on.map(function (r) {
+      return '<div class="item"><span class="row"><span class="name grow">' + esc(r.venue) + '</span><span class="pill ok">на крані</span></span><span class="sub">' + esc(r.now.join(", ")) + (r.since ? " · з " + esc(r.since.slice(0, 10)) : "") + "</span></div>";
+    }).join("") + "</div>" : '<p class="sub">Зараз ніде не видно.</p>');
+    var fr = T.rows.filter(function (r) { return r.fridge && r.fridge.length; });
+    if (fr.length) h += "<h3>Diysno в банках і пляшках</h3><div class=\"list\">" + fr.map(function (r) { return '<div class="item"><span class="name">' + esc(r.venue) + '</span><span class="sub">' + esc(r.fridge.join(", ")) + "</span></div>"; }).join("") + "</div>";
+    h += "<h3>Що перевіряємо</h3><div class=\"list\">" + T.rows.map(function (r) {
+      var st = !r.on ? '<span class="pill">не перевіряється</span>' : r.err ? '<span class="pill bad">помилка</span>' : r.checked ? '<span class="pill">' + esc(r.src) + "</span>" : '<span class="pill">ще не перевірено</span>';
+      return '<div class="item"><span class="row"><span class="name grow">' + esc(r.venue) + "</span>" + st + '</span><span class="sub">' +
+        esc(!r.on ? r.note : r.err ? r.err : r.checked ? "перевірено " + r.checked + (r.count ? " · кранів у меню: " + r.count : "") : "") + "</span></div>";
+    }).join("") + "</div>";
+    if ((T.hist || []).length) h += "<h3>Історія</h3><div class=\"list\">" + T.hist.map(function (x) { return '<div class="item"><span class="row"><span class="name grow">' + esc(x.venue) + '</span><span class="pill ' + (x.ev === "зникло" ? "bad" : x.ev === "зʼявилось" || x.ev === "анонс у Telegram" ? "ok" : "") + '">' + esc(x.ev) + '</span></span><span class="sub">' + esc(x.date) + " · " + esc(x.beers) + "</span></div>"; }).join("") + "</div>";
+    return h + '<p class="sub">Список закладів і посилань на меню — в аркуші «Крани» таблиці. На заклад можна дати до трьох джерел: читається перше, що спрацювало.</p>';
+  }
+  var TABS = { pult: [["zbir", "Збір"], ["orders", "Замовлення"], ["clients", "Клієнти"], ["oblik", "Облік"], ["beers", "Пиво"], ["krany", "Крани"], ["report", "Звіт"]], tseh: [["stock", "Залишки"], ["pack", "Пакет"], ["newbeer", "Нове пиво"]], buh: [["inv", "Накладні"], ["legals", "Юрособи"], ["pays", "Оплати"]] };
   TABS.own = TABS.pult.concat([["stock", "Залишки"], ["pack", "Пакет"]]);
-  var VIEWS = { zbir: vZbir, orders: vOrders, clients: vClients, oblik: vOblik, inv: vInv, legals: vLegals, pays: vPays, beers: vBeers, report: vReport, stock: vStock, pack: vPack, newbeer: function () { return beerForm(); } };
+  var VIEWS = { zbir: vZbir, orders: vOrders, clients: vClients, oblik: vOblik, inv: vInv, legals: vLegals, pays: vPays, beers: vBeers, report: vReport, krany: vKrany, stock: vStock, pack: vPack, newbeer: function () { return beerForm(); } };
   function render() {
     $("role").textContent = roleName(S.role);
     document.title = "Diysno · " + roleName(S.role);
@@ -675,6 +715,8 @@ body.busy .btn, body.busy .item, body.busy .step button, body.busy .tabs button 
     if (a === "tab") { ui.tab = v; closeSheet(); window.scrollTo(0, 0); render(); }
     else if (a === "refresh") call("state", { fresh: 1 }, true).then(function (j) { if (j) toast("Оновлено"); });
     else if (a === "ofilter") { ui.ofilter = v; render(); }
+    else if (a === "tapnow") { call("tapnow"); }
+    else if (a === "tapwrote") { call("tapwrote", { row: v }); }
     else if (a === "ask") { ui.confirm = v; if (ui.draft && ui.draft.n) orderSheet(ui.draft.n, true); else render(); }
     else if (a === "closesheet") closeSheet();
     else if (a === "order") orderSheet(Number(v));
