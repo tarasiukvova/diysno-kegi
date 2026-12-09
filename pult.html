@@ -284,7 +284,8 @@ body.busy .btn, body.busy .item, body.busy .step button, body.busy .tabs button 
       var f = free(b), w = b.stock ? Math.min(100, Math.round(b.reserved / b.stock * 100)) : 0;
       return '<div class="item"><div class="row"><span class="name grow">' + esc(b.name) + '</span><span class="num">' + b.reserved + (b.stock == null ? "" : " з " + b.stock) + "</span>" + (f === 0 ? '<span class="pill bad">закінчився</span>' : f != null && f <= (b.unit === "bottle" ? 6 : 2) ? '<span class="pill warn">закінчується</span>' : b.stock == null ? '<span class="pill">без обліку</span>' : "") + "</div>" + (b.stock == null ? "" : '<div class="bar' + (f === 0 ? " full" : "") + '"><i style="width:' + w + '%"></i></div>') + "</div>";
     }).join("") + "</div>";
-    var tw = tapToWrite();
+    var tw = tapToWrite(), ro = tapRunOut();
+    if (ro.length) h += '<div class="card"><p class="name">Ймовірно закінчилось: ' + ro.length + " " + pl(ro.length, "заклад", "заклади", "закладів") + '</p><p class="sub">За відправками пора пропонувати дозамовлення: ' + esc(ro.slice(0, 5).map(function (x) { return x.r.venue; }).join(", ")) + (ro.length > 5 ? "…" : "") + '</p><button class="btn ghost small" data-act="tab" data-v="krany">Відкрити «Крани»</button></div>';
     if (tw.length) h += '<div class="card"><p class="name" style="color:var(--bad)">Зникло з крану: ' + esc(tw.map(function (r) { return r.venue; }).join(", ")) + '</p><p class="sub">Diysno більше немає в їхньому меню. Напишіть про дозамовлення.</p><button class="btn ghost small" data-act="tab" data-v="krany">Відкрити «Крани»</button></div>';
     var held = list.filter(function (o) { return o.lic === "expired" || o.lic === "stopped"; });
     if (held.length) h += '<div class="card"><p class="name" style="color:var(--bad)">Прострочена або припинена ліцензія: ' + held.length + " " + pl(held.length, "замовлення", "замовлення", "замовлень") + '</p><p class="sub">' + esc(held.map(function (o) { return o.venue; }).join(", ")) + '. При закритті збору вони лишаться тут і не підуть у відправку. Уточніть у закладу нову ліцензію й додайте її в «Облік» → «Юрособи».</p></div>';
@@ -617,7 +618,23 @@ body.busy .btn, body.busy .item, body.busy .step button, body.busy .tabs button 
 
 
   /* ---------- крани: чи є Diysno на кранах закладів ---------- */
-  function dnum(d) { var m = String(d || "").match(/(\d{2})\.(\d{2})\.(\d{4})/); return m ? Number(m[3] + m[2] + m[1]) : 0; }
+  function dnum(d) { d = String(d || ""); var m = d.match(/(\d{2})\.(\d{2})\.(\d{4})/); if (m) return Number(m[3] + m[2] + m[1]); m = d.match(/(\d{4})-(\d{2})-(\d{2})/); return m ? Number(m[1] + m[2] + m[3]) : 0; }
+  function dday(n) { return n ? Math.round(Date.UTC(Math.floor(n / 10000), Math.floor(n / 100) % 100 - 1, n % 100) / 864e5) : 0; }
+  function dtxt(n) { return n ? String(n % 100).padStart(2, "0") + "." + String(Math.floor(n / 100) % 100).padStart(2, "0") + "." + Math.floor(n / 10000) : ""; }
+  /* Остання відправка: накладні до 25.11 або пізніше замовлення з Пульту (будь-яке, крім скасованих). */
+  function tapLastShip(r) { var n = dnum(r.ilast); (S.orders || []).forEach(function (o) { if (r.code && o.code === r.code && o.status !== "скасовано") n = Math.max(n, dnum(o.date)); }); return n; }
+  /* «Ймовірно закінчилось»: від останньої відправки минуло більше, ніж півтора звичних проміжки між накладними (не менше 14 днів), але не більше 180 днів. */
+  function tapRunOut() {
+    var T = S.taps; if (!T) return [];
+    var now = new Date(), today = dday(now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate()), seen = {};
+    return T.rows.map(function (r) {
+      if (!(r.inv >= 3) || !r.ifirst || r.now.length || seen[r.venue]) return null;
+      var last = tapLastShip(r), avg = (dday(dnum(r.ilast)) - dday(dnum(r.ifirst))) / (r.inv - 1), past = today - dday(last);
+      if (!last || !(avg > 0) || past <= Math.max(avg * 1.5, 14) || past > 180 || dnum(r.wrote) >= last) return null;
+      seen[r.venue] = 1;
+      return { r: r, last: last, avg: Math.round(avg), past: past };
+    }).filter(Boolean).sort(function (a, b) { return b.past / b.avg - a.past / a.avg; });
+  }
   function tapCli(code) { return code ? (S.clients || []).filter(function (c) { return c.code === code; })[0] : null; }
   function tapOrderedAfter(code, d) { var g = dnum(d); return !!code && (S.orders || []).some(function (o) { return o.code === code && o.status !== "скасовано" && dnum(o.date) >= g; }); }
   function tapToWrite() {
@@ -639,6 +656,15 @@ body.busy .btn, body.busy .item, body.busy .step button, body.busy .tabs button 
         (c ? '<span class="sub">' + esc([c.contact, c.phone].filter(String).join(" · ")) + "</span>" : '<span class="sub">Клієнта не привʼязано: впишіть код у аркуш «Крани».</span>') +
         '<span class="row"><button class="btn small" data-act="tapwrote" data-v="' + r.row + '">Написав</button>' + (c ? '<button class="btn ghost small" data-act="tab" data-v="clients">Клієнти</button>' : "") + "</span></div>";
     }).join("") + "</div>" : '<p class="sub">Нікому писати не треба.</p>';
+    var ro = tapRunOut();
+    h += "<h3>Ймовірно закінчилось — за відправками</h3>";
+    h += ro.length ? '<p class="sub">Меню не бачимо, але від останньої відправки минуло більше, ніж зазвичай між замовленнями.</p><div class="list">' + ro.map(function (x) {
+      var c = tapCli(x.r.code);
+      return '<div class="item"><span class="row"><span class="name grow">' + esc(x.r.venue) + '</span><span class="pill warn">' + x.past + " " + pl(x.past, "день", "дні", "днів") + "</span></span>" +
+        '<span class="sub">остання відправка ' + dtxt(x.last) + " · зазвичай раз на " + x.avg + " " + pl(x.avg, "день", "дні", "днів") + " · накладних " + x.r.inv + "</span>" +
+        (c ? '<span class="sub">' + esc([c.contact, c.phone].filter(String).join(" · ")) + "</span>" : "") +
+        '<span class="row"><button class="btn small" data-act="tapwrote" data-v="' + x.r.row + '">Написав</button>' + (c ? '<button class="btn ghost small" data-act="tab" data-v="clients">Клієнти</button>' : "") + "</span></div>";
+    }).join("") + "</div>" : '<p class="sub">За відправками всім ще вистачає.</p>';
     var on = T.rows.filter(function (r) { return r.now.length; });
     h += "<h3>Diysno на крані зараз</h3>" + (on.length ? '<div class="list">' + on.map(function (r) {
       return '<div class="item"><span class="row"><span class="name grow">' + esc(r.venue) + '</span><span class="pill ok">на крані</span></span><span class="sub">' + esc(r.now.join(", ")) + (r.since ? " · з " + esc(r.since.slice(0, 10)) : "") + "</span></div>";
@@ -646,9 +672,9 @@ body.busy .btn, body.busy .item, body.busy .step button, body.busy .tabs button 
     var fr = T.rows.filter(function (r) { return r.fridge && r.fridge.length; });
     if (fr.length) h += "<h3>Diysno в банках і пляшках</h3><div class=\"list\">" + fr.map(function (r) { return '<div class="item"><span class="name">' + esc(r.venue) + '</span><span class="sub">' + esc(r.fridge.join(", ")) + "</span></div>"; }).join("") + "</div>";
     h += "<h3>Що перевіряємо</h3><div class=\"list\">" + T.rows.map(function (r) {
-      var st = !r.on ? '<span class="pill">не перевіряється</span>' : r.err ? '<span class="pill bad">помилка</span>' : r.checked ? '<span class="pill">' + esc(r.src) + "</span>" : '<span class="pill">ще не перевірено</span>';
+      var st = !r.url ? '<span class="pill">лише відправки</span>' : !r.on ? '<span class="pill">не перевіряється</span>' : r.err ? '<span class="pill bad">помилка</span>' : r.checked ? '<span class="pill">' + esc(r.src) + "</span>" : '<span class="pill">ще не перевірено</span>';
       return '<div class="item"><span class="row"><span class="name grow">' + esc(r.venue) + "</span>" + st + '</span><span class="sub">' +
-        esc(!r.on ? r.note : r.err ? r.err : r.checked ? "перевірено " + r.checked + (r.count ? " · кранів у меню: " + r.count : "") : "") + "</span></div>";
+        esc(!r.url || !r.on ? r.note : r.err ? r.err : r.checked ? "перевірено " + r.checked + (r.count ? " · кранів у меню: " + r.count : "") : "") + "</span></div>";
     }).join("") + "</div>";
     if ((T.hist || []).length) h += "<h3>Історія</h3><div class=\"list\">" + T.hist.map(function (x) { return '<div class="item"><span class="row"><span class="name grow">' + esc(x.venue) + '</span><span class="pill ' + (x.ev === "зникло" ? "bad" : x.ev === "зʼявилось" || x.ev === "анонс у Telegram" ? "ok" : "") + '">' + esc(x.ev) + '</span></span><span class="sub">' + esc(x.date) + " · " + esc(x.beers) + "</span></div>"; }).join("") + "</div>";
     return h + '<p class="sub">Список закладів і посилань на меню — в аркуші «Крани» таблиці. На заклад можна дати до трьох джерел: читається перше, що спрацювало.</p>';
