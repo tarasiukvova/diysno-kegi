@@ -644,7 +644,7 @@ body.busy .btn, body.busy .item, body.busy .step button, body.busy .tabs button 
   function tapGoneBeers(r) { var h = (S.taps.hist || []).filter(function (x) { return x.venue === r.venue && x.ev === "зникло"; })[0]; return h ? h.beers : ""; }
   function vKrany() {
     var T = S.taps;
-    var h = '<h2>Крани</h2><p class="sub">Двічі на день (11:00 і 17:00) скрипт читає онлайн-меню закладів і шукає Diysno на кранах. «Зникло» фіксується, коли пива немає дві перевірки поспіль.</p>';
+    var h = '<h2>Крани</h2><p class="sub">Двічі на день (11:00 і 17:00) скрипт читає онлайн-меню закладів і шукає Diysno на кранах, а також збирає чек-іни Diysno на Untappd. «Зникло» фіксується, коли пива немає дві перевірки поспіль.</p>';
     if (!T) return h + '<div class="card"><p class="name">Перевірку ще не налаштовано</p><p class="sub">У таблиці: меню Diysno → «Крани: створити аркуші», потім «Крани: увімкнути перевірку двічі на день».</p></div>';
     h += '<button class="btn ghost wide" data-act="tapnow">Перевірити зараз</button>';
     var w = tapToWrite();
@@ -669,12 +669,19 @@ body.busy .btn, body.busy .item, body.busy .step button, body.busy .tabs button 
     h += "<h3>Diysno на крані зараз</h3>" + (on.length ? '<div class="list">' + on.map(function (r) {
       return '<div class="item"><span class="row"><span class="name grow">' + esc(r.venue) + '</span><span class="pill ok">на крані</span></span><span class="sub">' + esc(r.now.join(", ")) + (r.since ? " · з " + esc(r.since.slice(0, 10)) : "") + "</span></div>";
     }).join("") + "</div>" : '<p class="sub">Зараз ніде не видно.</p>');
+    var ck = (T.checkins || []).slice(0, 15);
+    h += "<h3>Пили тут — чек-іни Untappd</h3>" + (ck.length ? '<p class="sub">Хто де пив наше пиво, з оцінкою й відгуком. Коли пиво зʼявилось на крані і коли зникло, з чек-інів не видно.</p><div class="list">' + ck.map(function (c) {
+      return '<div class="item"><span class="row"><span class="name grow">' + esc(c.venue || c.uvenue) + "</span>" + (c.rating ? '<span class="pill ok">★ ' + esc(String(c.rating).replace(".", ",")) + "</span>" : "") + (c.venue ? "" : '<span class="pill">не в «Кранах»</span>') + "</span>" +
+        '<span class="sub">' + esc(c.date) + " · " + esc(c.beer) + (c.serving ? " · " + esc(c.serving) : "") + (c.venue && c.uvenue && c.uvenue !== c.venue ? " · " + esc(c.uvenue) : "") + "</span>" +
+        (c.comment ? '<span class="sub">«' + esc(c.comment) + "»</span>" : "") + "</div>";
+    }).join("") + "</div>" : '<p class="sub">Нових чек-інів ще не зібрано: вони підтягуються під час перевірки.</p>');
     var fr = T.rows.filter(function (r) { return r.fridge && r.fridge.length; });
     if (fr.length) h += "<h3>Diysno в банках і пляшках</h3><div class=\"list\">" + fr.map(function (r) { return '<div class="item"><span class="name">' + esc(r.venue) + '</span><span class="sub">' + esc(r.fridge.join(", ")) + "</span></div>"; }).join("") + "</div>";
     h += "<h3>Що перевіряємо</h3><div class=\"list\">" + T.rows.map(function (r) {
       var st = !r.url ? '<span class="pill">лише відправки</span>' : !r.on ? '<span class="pill">не перевіряється</span>' : r.err ? '<span class="pill bad">помилка</span>' : r.checked ? '<span class="pill">' + esc(r.src) + "</span>" : '<span class="pill">ще не перевірено</span>';
       return '<div class="item"><span class="row"><span class="name grow">' + esc(r.venue) + "</span>" + st + '</span><span class="sub">' +
-        esc(!r.url || !r.on ? r.note : r.err ? r.err : r.checked ? "перевірено " + r.checked + (r.count ? " · кранів у меню: " + r.count : "") : "") + "</span></div>";
+        esc(!r.url || !r.on ? r.note : r.err ? r.err : r.checked ? "перевірено " + r.checked + (r.count ? " · кранів у меню: " + r.count : "") : "") + "</span>" +
+        (r.lastck ? '<span class="sub">Останній чек-ін Untappd: ' + esc(r.lastck) + "</span>" : "") + "</div>";
     }).join("") + "</div>";
     if ((T.hist || []).length) h += "<h3>Історія</h3><div class=\"list\">" + T.hist.map(function (x) { return '<div class="item"><span class="row"><span class="name grow">' + esc(x.venue) + '</span><span class="pill ' + (x.ev === "зникло" ? "bad" : x.ev === "зʼявилось" || x.ev === "анонс у Telegram" ? "ok" : "") + '">' + esc(x.ev) + '</span></span><span class="sub">' + esc(x.date) + " · " + esc(x.beers) + "</span></div>"; }).join("") + "</div>";
     return h + '<p class="sub">Список закладів і посилань на меню — в аркуші «Крани» таблиці. На заклад можна дати до трьох джерел: читається перше, що спрацювало.</p>';
